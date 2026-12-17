@@ -4,7 +4,7 @@ A two-wheeled robot that balances itself on an **ATmega328P (Arduino Uno)**. Fir
 
 [![Robot balancing and recovering from pushes](docs/images/demo-preview.gif)](docs/demo.mp4)
 
-[Watch the full 50 s demo (muted)](docs/demo.mp4)
+[Watch the full 56 s demo (muted)](docs/demo.mp4)
 
 ![Robot: wiring on top, 3D-printed case with OLED status display](docs/images/robot-pair.png)
 
