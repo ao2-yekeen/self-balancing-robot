@@ -40,19 +40,19 @@ A two-wheeled robot that balances itself on an **ATmega328P (Arduino Uno)**. Fir
 The robot is an inverted pendulum. The BNO085 IMU measures the tilt, and every 5 ms (200 Hz, from a Timer2 interrupt) the ATmega328P turns it into wheel torque that drives the wheels under the body to catch it.
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "22px", "lineColor": "#f59e0b", "primaryColor": "#e0f2fe", "primaryBorderColor": "#0ea5e9", "primaryTextColor": "#0c4a6e", "edgeLabelBackground": "#fff7ed"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 70, "padding": 20}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "22px", "lineColor": "#f59e0b", "primaryColor": "#e0f2fe", "primaryBorderColor": "#0ea5e9", "primaryTextColor": "#0c4a6e", "edgeLabelBackground": "#fff7ed"}, "flowchart": {"wrappingWidth": 700, "htmlLabels": true, "nodeSpacing": 60, "rankSpacing": 70, "padding": 20}}}%%
 flowchart TB
     IMU["<b>BNO085 IMU</b><br/>pitch θ &nbsp;·&nbsp; pitch rate ω &nbsp;·&nbsp; yaw rate ψ̇"]
 
-    ERR["<b>1. Tilt error</b><br/>e = θ − (θ₀ + θt)<br/><i>θ₀ = saved upright (CAL), θt = 3° forward offset</i>"]
-    YAW["<b>3. Yaw correction</b><br/>u_yaw = −Kyaw · ψ̇, limit ±60<br/><i>Kyaw = 0.5</i>"]
-    PD["<b>2. PD balance law</b><br/>u = Kp · e + Kd · ω, limit ±255<br/><i>Kp = 14, Kd = 1.0</i>"]
+    ERR["<b>1. Tilt error</b><br/>e = θ − (θ₀ + θt)<br/><i>θ₀ = saved upright (CAL)</i><br/><i>θt = 3° forward offset</i>"]
+    YAW["<b>3. Yaw correction</b><br/>u_yaw = −Kyaw · ψ̇<br/>limit ±60<br/><i>Kyaw = 0.5</i>"]
+    PD["<b>2. PD balance law</b><br/>u = Kp · e + Kd · ω<br/>limit ±255<br/><i>Kp = 14 &nbsp;·&nbsp; Kd = 1.0</i>"]
 
     MIX["<b>4. Wheel mix</b><br/>u_A = u + u_yaw<br/>u_B = u − u_yaw"]
-    MAP["<b>5. Motor map</b><br/>PWM_w = g_w · u_w ± d_w, zero inside ±1<br/><i>g = 0.60, dead band d_A = 54, d_B = 60</i>"]
-    DRV["<b>L298N driver</b><br/>direction pins = sign, enable-pin PWM = magnitude"]
+    MAP["<b>5. Motor map</b><br/>PWM_w = g_w · u_w ± d_w<br/>(zero when |g_w · u_w| ≤ 1)<br/><i>g = 0.60 &nbsp;·&nbsp; d_A = 54, d_B = 60</i>"]
+    DRV["<b>L298N driver</b><br/>direction pins = sign of PWM<br/>enable-pin duty = |PWM|"]
     BODY(("Robot<br/>tilts"))
-    SAFE{"<b>Safety</b><br/>tilt &gt; 60° or run timeout"}
+    SAFE{"<b>Safety</b><br/>tilt &gt; 60°<br/>or run timeout"}
     OFF["Motors off"]
 
     IMU --> ERR --> PD
