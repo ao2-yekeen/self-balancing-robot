@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balancer dashboard</title>
+<style>
+  :root {
+    --film: #E9EEF1;
+    --paper: #FBFCFC;
+    --ink: #16222C;
+    --muted: #5B6B77;
+    --rule: #C5D2D9;
+    --grid-minor: #E3EAEE;
+    --grid-major: #C9D6DD;
+    --current: #1F5FD6;
+    --angle: #C77700;
+    --balancing: #1E8E5A;
+    --danger: #B3321F;
+    --font: "Barlow Semi Condensed", "Bahnschrift", "DIN Alternate", "Roboto Condensed", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--film); }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 16px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+  }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--current); outline-offset: 2px; }
+
+  .app { max-width: 1200px; margin: 0 auto; padding: 28px 28px 48px; }
+
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+  .topbar h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+  .topbar p { margin: 2px 0 0; color: var(--muted); font-size: 15px; }
+  .connection { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 15px; min-width: 150px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rule); flex: none; }
+  .status[data-state="live"] .dot { background: var(--balancing); }
+
+  .btn {
+    border: 1px solid var(--ink);
+    background: transparent;
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  .btn:hover:not(:disabled) { background: rgba(22, 34, 44, 0.07); }
+  .btn.primary { background: var(--ink); color: var(--paper); }
+  .btn.primary:hover:not(:disabled) { background: #26384a; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.quiet { border-color: transparent; color: var(--muted); padding: 8px 10px; }
+  .btn.quiet:hover:not(:disabled) { color: var(--ink); background: transparent; text-decoration: underline; }
+
+  .notice {
+    margin: 18px 0 0;
+    padding: 10px 14px;
+    border-left: 4px solid var(--danger);
+    background: #F7E6E2;
+    color: #6E1D10;
+  }
+  .notice[hidden] { display: none; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 40px; margin-top: 26px; align-items: start; }
+
+  .trace { background: var(--paper); border: 1px solid var(--rule); border-radius: 4px; padding: 22px 22px 18px; }
+  .trace-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .trace h2, .gains h2 { margin: 0; font-size: 17px; font-weight: 600; }
+  .readout { margin: 0; font-size: 60px; line-height: 1.05; font-weight: 500; letter-spacing: -0.02em; }
+  .readout .unit { font-size: 22px; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+
+  .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .segmented { display: inline-flex; border: 1px solid var(--rule); border-radius: 6px; overflow: hidden; }
+  .segmented button { border: 0; background: transparent; padding: 6px 12px; cursor: pointer; color: var(--muted); }
+  .segmented button + button { border-left: 1px solid var(--rule); }
+  .segmented button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+  .tools .btn { padding: 6px 12px; }
+
+  canvas { display: block; width: 100%; }
+  #currentChart { height: 300px; margin-top: 14px; }
+  #angleChart { height: 170px; margin-top: 6px; }
+
+  .stats { display: flex; gap: 36px; margin: 14px 0 22px; padding: 0; flex-wrap: wrap; }
+  .stats div { display: flex; flex-direction: column; }
+  .stats dt { color: var(--muted); font-size: 14px; }
+  .stats dd { margin: 0; font-size: 22px; font-weight: 500; }
+  .stats .tilt dd { color: var(--angle); }
+  .stats .current dd { color: var(--current); }
+  .stats .state dd.balancing { color: var(--balancing); }
+
+  .angle-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .angle-head span { color: var(--muted); font-size: 14px; }
+
+  .gains h2 { margin-bottom: 4px; }
+  .gains > p { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
+  .gain { padding: 16px 0; border-top: 1px solid var(--rule); }
+  .gain-top { display: flex; justify-content: space-between; align-items: baseline; }
+  .gain-name { font-size: 22px; font-weight: 600; }
+  .gain-note { color: var(--muted); font-size: 14px; }
+  .gain-controls { display: flex; gap: 8px; margin-top: 8px; }
+  .gain-controls input {
+    flex: 1; min-width: 0;
+    border: 1px solid var(--rule); background: var(--paper);
+    border-radius: 6px; padding: 8px 12px; font-size: 20px; font-weight: 500;
+  }
+  .gain-controls input[aria-invalid="true"] { border-color: var(--danger); }
+  .gain-state { margin: 6px 0 0; font-size: 14px; color: var(--muted); min-height: 1.4em; }
+  .gain-state.ok { color: var(--balancing); }
+  .gain-state.error { color: var(--danger); }
+  .send-all { width: 100%; margin-top: 8px; padding: 11px 16px; }
+
+  .drive { margin-bottom: 26px; }
+  .drive p { margin: 4px 0 12px; color: var(--muted); font-size: 15px; min-height: 4.4em; }
+  .drive-buttons { display: flex; gap: 8px; }
+  .drive-buttons .btn { flex: 1; padding: 11px 16px; }
+
+  details { margin-top: 28px; border-top: 1px solid var(--rule); padding-top: 16px; }
+  summary { cursor: pointer; font-weight: 500; }
+  details ol { margin: 10px 0 0; padding-left: 20px; color: var(--muted); }
+  details li { margin: 4px 0; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .app { padding: 18px 16px 40px; }
+    .readout { font-size: 48px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div>
+      <h1>Balancer</h1>
+      <p>Live tuning</p>
+    </div>
+    <div class="connection">
+      <div class="status" id="status" data-state="off" aria-live="polite"><span class="dot"></span><span id="statusText">Not connected</span></div>
+      <button class="btn primary" id="connectBtn" type="button">Connect to robot</button>
+    </div>
+  </header>
+
+  <p class="notice" id="notice" role="alert" hidden></p>
+
+  <main class="layout">
+    <section class="trace" aria-label="Live charts">
+      <div class="trace-head">
+        <div>
+          <h2>Supply current</h2>
+          <p class="readout"><span id="nowValue">0.000</span><span class="unit">A</span></p>
+        </div>
+        <div class="tools">
+          <div class="segmented" role="group" aria-label="Time window">
+            <button type="button" data-window="10" aria-pressed="false">10 s</button>
+            <button type="button" data-window="30" aria-pressed="true">30 s</button>
+            <button type="button" data-window="60" aria-pressed="false">60 s</button>
+          </div>
+          <button class="btn" id="pauseBtn" type="button">Pause</button>
+          <button class="btn" id="clearBtn" type="button">Clear</button>
+        </div>
+      </div>
+
+      <canvas id="currentChart" role="img" aria-label="Live chart of supply current in amps"></canvas>
+
+      <dl class="stats">
+        <div class="current"><dt>Peak</dt><dd id="peakValue">0.000 A</dd></div>
+        <div class="current"><dt>Average</dt><dd id="avgValue">0.000 A</dd></div>
+        <div class="tilt"><dt>Tilt now</dt><dd id="tiltValue">0.0°</dd></div>
+        <div class="state"><dt>Robot</dt><dd id="runValue">No data</dd></div>
+      </dl>
+
+      <div class="angle-head"><h2>Tilt angle</h2><span>Green bands show when the robot was balancing</span></div>
+      <canvas id="angleChart" role="img" aria-label="Live chart of tilt angle in degrees"></canvas>
+    </section>
+
+    <aside class="gains" aria-label="Robot controls and PID gains">
+      <section class="drive" aria-label="Start and stop">
+        <h2>Robot</h2>
+        <p id="driveNote" aria-live="polite">Connect to the robot first.</p>
+        <div class="drive-buttons">
+          <button class="btn" id="uprightBtn" type="button" disabled>Set upright angle</button>
+          <button class="btn primary" id="startBtn" type="button" disabled>Start</button>
+          <button class="btn" id="stopBtn" type="button" disabled>Stop</button>
+        </div>
+      </section>
+
+      <h2>Gains</h2>
+      <p>Type a value and press Send. The robot confirms what it received.</p>
+      <div id="gainRows"></div>
+      <button class="btn primary send-all" id="sendAllBtn" type="button" disabled>Send all gains</button>
+
+      <details>
+        <summary>Robot not showing up?</summary>
+        <ol>
+          <li>Pair the HC-05 in Windows Bluetooth settings (PIN 1234 or 0000).</li>
+          <li>Press Connect to robot and pick the port called Standard Serial over Bluetooth link.</li>
+          <li>Use Chrome or Edge. Other browsers cannot open serial ports.</li>
+          <li>Only one program can hold the port, so close any serial terminal first.</li>
+        </ol>
+      </details>
+    </aside>
+  </main>
+</div>
+
+<script>
+"use strict";
+
+const BAUD_RATE = 9600;
+const GAIN_SCALE = 100;
+const MAX_SAMPLES = 100000;
+const REPLY_TIMEOUT_MS = 1500;
+const CLOSE_STEP_TIMEOUT_MS = 1000;
+const GAP_BETWEEN_COMMANDS_MS = 120;
+const MIN_CURRENT_SPAN_AMPS = 0.5;
+const MIN_ANGLE_SPAN_DEGREES = 10;
+
+const GAINS = [
+  { id: "kp", label: "Kp", note: "Push back against tilt", command: "KP", step: 0.5, start: 14 },
+  { id: "kd", label: "Kd", note: "Damp the swing", command: "KD", step: 0.1, start: 1 }
+];
+
+const state = {
+  connected: false,
+  samples: [],
+  windowSeconds: 30,
+  paused: false,
+  pausedAt: 0,
+  startedAt: 0,
+  robotGains: null,
+  robotRunning: null,
+  send: null,
+  dirty: true,
+  serial: null
+};
+
+const $ = (id) => document.getElementById(id);
+const elements = {
+  status: $("status"), statusText: $("statusText"), notice: $("notice"),
+  connect: $("connectBtn"), pause: $("pauseBtn"), clear: $("clearBtn"),
+  sendAll: $("sendAllBtn"), rows: $("gainRows"),
+  upright: $("uprightBtn"), start: $("startBtn"), stop: $("stopBtn"), driveNote: $("driveNote"),
+  now: $("nowValue"), peak: $("peakValue"), avg: $("avgValue"), tilt: $("tiltValue"), run: $("runValue"),
+  currentChart: $("currentChart"), angleChart: $("angleChart")
+};
+
+const gainRows = {};
+
+/* ---------- helpers ---------- */
+
+function secondsNow() {
+  return (performance.now() - state.startedAt) / 1000;
+}
+
+function sleep(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function setText(element, text) {
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
+}
+
+function showNotice(message) {
+  elements.notice.textContent = message;
+  elements.notice.hidden = false;
+}
+
+function clearNotice() {
+  elements.notice.hidden = true;
+}
+
+function setStatus(mode, text) {
+  elements.status.dataset.state = mode;
+  setText(elements.statusText, text);
+}
+
+function formatClock(seconds) {
+  const whole = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = String(whole % 60).padStart(2, "0");
+  return minutes + ":" + rest;
+}
+
+function decimalsForStep(step) {
+  if (step >= 1) {
+    return 0;
+  }
+
+  return Math.min(3, Math.ceil(-Math.log10(step)));
+}
+
+function niceStep(rawStep) {
+  const power = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const fraction = rawStep / power;
+  let nice = 10;
+
+  if (fraction <= 1) {
+    nice = 1;
+  } else if (fraction <= 2) {
+    nice = 2;
+  } else if (fraction <= 5) {
+    nice = 5;
+  }
+
+  return nice * power;
+}
+
+/* ---------- incoming lines from the robot ---------- */
+
+function handleLine(line) {
+  const parts = line.trim().split(",");
+
+  if (parts[0] === "T" && parts.length === 4) {
+    handleTelemetry(Number(parts[1]), Number(parts[2]), Number(parts[3]));
+  } else if (parts[0] === "G" && parts.length === 4) {
+    handleGains(Number(parts[1]), Number(parts[3]));
+  } else if (parts[0] === "S" && parts.length === 2) {
+    handleState(Number(parts[1]));
+  }
+}
+
+function handleTelemetry(angleTenths, currentMilliamps, runningFlag) {
+  if (![angleTenths, currentMilliamps, runningFlag].every(Number.isFinite)) {
+    return;
+  }
+
+  setRobotRunning(runningFlag === 1);
+
+  state.samples.push({
+    t: secondsNow(),
+    amps: currentMilliamps / 1000,
+    degrees: angleTenths / 10,
+    running: runningFlag === 1
+  });
+
+  if (state.samples.length > MAX_SAMPLES) {
+    state.samples.splice(0, state.samples.length - MAX_SAMPLES);
+  }
+
+  state.dirty = true;
+}
+
+function handleGains(kp, kd) {
+  if (![kp, kd].every(Number.isFinite)) {
+    return;
+  }
+
+  const firstReport = state.robotGains === null;
+
+  state.robotGains = { kp: kp, kd: kd };
+
+  /* The first report after connecting fills the boxes with what the robot really has, so Send all cannot overwrite it. */
+  if (firstReport) {
+    for (const gain of GAINS) {
+      gainRows[gain.id].input.value = String(state.robotGains[gain.id] / GAIN_SCALE);
+    }
+  }
+
+  for (const gain of GAINS) {
+    const row = gainRows[gain.id];
+    row.pendingUntil = 0;
+    refreshGainState(gain);
+  }
+}
+
+/* ---------- start and stop ---------- */
+
+/* The robot sleeps while stopped and sends no telemetry, so its state comes from "S" lines. */
+function handleState(runningFlag) {
+  if (runningFlag === 0 || runningFlag === 1) {
+    setRobotRunning(runningFlag === 1);
+  }
+}
+
+function setRobotRunning(isRunning) {
+  if (state.robotRunning === isRunning) {
+    return;
+  }
+
+  state.robotRunning = isRunning;
+  refreshDriveControls();
+  state.dirty = true;
+}
+
+function driveNoteText() {
+  if (!state.connected) {
+    return "Connect to the robot first.";
+  }
+
+  if (state.robotRunning === null) {
+    return "Waiting for the robot.";
+  }
+
+  if (state.robotRunning) {
+    return "Balancing. Press Stop to put the robot back to sleep.";
+  }
+
+  return "Asleep to save power. Hold the robot upright, then press Start. It balances around where you hold it.";
+}
+
+function refreshDriveControls() {
+  const canCommand = state.connected && state.robotRunning !== null;
+
+  elements.upright.disabled = !canCommand || state.robotRunning;
+  elements.start.disabled = !canCommand || state.robotRunning;
+  elements.stop.disabled = !state.connected;
+  setText(elements.driveNote, driveNoteText());
+}
+
+async function sendRunCommand(text) {
+  if (!state.connected) {
+    return;
+  }
+
+  try {
+    await state.send(text);
+  } catch (error) {
+    showNotice("Could not send the command. Check the connection and try again.");
+  }
+}
+
+/* ---------- gain rows ---------- */
+
+function buildGainRows() {
+  for (const gain of GAINS) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "gain";
+    wrapper.innerHTML =
+      '<div class="gain-top"><span class="gain-name">' + gain.label + '</span><span class="gain-note">' + gain.note + '</span></div>' +
+      '<div class="gain-controls">' +
+        '<input type="number" inputmode="decimal" min="' + (gain.min === undefined ? 0 : gain.min) + '" max="' + (gain.max === undefined ? 9999 : gain.max) + '" step="' + gain.step + '" value="' + gain.start + '" aria-label="' + gain.label + ' value">' +
+        '<button class="btn" type="button" disabled>Send</button>' +
+      '</div>' +
+      '<p class="gain-state" aria-live="polite"></p>';
+
+    elements.rows.appendChild(wrapper);
+
+    const input = wrapper.querySelector("input");
+    const button = wrapper.querySelector("button");
+    const stateLine = wrapper.querySelector(".gain-state");
+
+    gainRows[gain.id] = { input: input, button: button, stateLine: stateLine, pendingUntil: 0, invalid: false };
+
+    input.addEventListener("input", refreshAllGainStates);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        sendGain(gain);
+      }
+    });
+    button.addEventListener("click", () => sendGain(gain));
+    refreshGainState(gain);
+  }
+}
+
+function readGainValue(gain) {
+  const row = gainRows[gain.id];
+  const value = Number(row.input.value);
+  const low = gain.min === undefined ? 0 : gain.min;
+  const high = gain.max === undefined ? 9999 : gain.max;
+  const isValid = row.input.value.trim() !== "" && Number.isFinite(value) && value >= low && value <= high;
+
+  return isValid ? value : null;
+}
+
+function setGainState(gain, text, kind) {
+  const row = gainRows[gain.id];
+
+  row.stateLine.className = "gain-state" + (kind ? " " + kind : "");
+  setText(row.stateLine, text);
+}
+
+function refreshGainState(gain) {
+  const row = gainRows[gain.id];
+  const value = readGainValue(gain);
+
+  row.invalid = value === null;
+  row.input.setAttribute("aria-invalid", row.invalid ? "true" : "false");
+  row.button.disabled = !state.connected || row.invalid;
+
+  if (row.invalid) {
+    const low = gain.min === undefined ? 0 : gain.min;
+    const high = gain.max === undefined ? 9999 : gain.max;
+    setGainState(gain, "Enter a number from " + low + " to " + high + ".", "error");
+    return;
+  }
+
+  if (row.pendingUntil > performance.now()) {
+    setGainState(gain, "Sent, waiting for the robot.", "");
+    return;
+  }
+
+  if (!state.robotGains) {
+    setGainState(gain, state.connected ? "Waiting for the robot's value." : "Connect to send.", "");
+    return;
+  }
+
+  const onRobot = state.robotGains[gain.id] / GAIN_SCALE;
+  const matches = Math.round(value * GAIN_SCALE) === state.robotGains[gain.id];
+
+  if (matches) {
+    setGainState(gain, "In sync. Robot has " + onRobot.toFixed(2) + ".", "ok");
+  } else {
+    setGainState(gain, "Robot has " + onRobot.toFixed(2) + ". Not sent yet.", "");
+  }
+}
+
+function refreshAllGainStates() {
+  for (const gain of GAINS) {
+    refreshGainState(gain);
+  }
+
+  const anyInvalid = GAINS.some((gain) => gainRows[gain.id].invalid);
+  elements.sendAll.disabled = !state.connected || anyInvalid;
+}
+
+async function sendCommand(gain, value) {
+  const hundredths = Math.round(value * GAIN_SCALE);
+  const row = gainRows[gain.id];
+
+  row.pendingUntil = performance.now() + REPLY_TIMEOUT_MS;
+  refreshGainState(gain);
+  setTimeout(() => refreshGainState(gain), REPLY_TIMEOUT_MS + 50);
+
+  await state.send(gain.command + "=" + hundredths + "\n");
+}
+
+async function sendGain(gain) {
+  const value = readGainValue(gain);
+
+  if (value === null || !state.connected) {
+    return;
+  }
+
+  try {
+    await sendCommand(gain, value);
+  } catch (error) {
+    showNotice("Could not send " + gain.label + ". Check the connection and try again.");
+  }
+}
+
+async function sendAllGains() {
+  try {
+    for (const gain of GAINS) {
+      const value = readGainValue(gain);
+
+      if (value !== null) {
+        await sendCommand(gain, value);
+        await sleep(GAP_BETWEEN_COMMANDS_MS);
+      }
+    }
+  } catch (error) {
+    showNotice("Could not send the gains. Check the connection and try again.");
+  }
+}
+
+/* ---------- connection ---------- */
+
+function onConnected(mode, text) {
+  state.connected = true;
+  state.startedAt = performance.now();
+  state.samples = [];
+  state.robotGains = null;
+  state.robotRunning = null;
+  state.paused = false;
+
+  setText(elements.pause, "Pause");
+  setStatus(mode, text);
+  setText(elements.connect, "Disconnect");
+  elements.connect.disabled = false;
+  refreshAllGainStates();
+  refreshDriveControls();
+  state.dirty = true;
+}
+
+function onDisconnected() {
+  state.connected = false;
+  state.send = null;
+  state.robotRunning = null;
+  setStatus("off", "Not connected");
+  setText(elements.connect, "Connect to robot");
+  elements.connect.disabled = !("serial" in navigator);
+  refreshAllGainStates();
+  refreshDriveControls();
+  state.dirty = true;
+}
+
+async function connectSerial() {
+  clearNotice();
+
+  if (!("serial" in navigator)) {
+    showNotice("This browser cannot open serial ports. Open this page in Chrome or Edge.");
+    return;
+  }
+
+  let port;
+
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: BAUD_RATE });
+  } catch (error) {
+    if (error.name !== "NotFoundError") {
+      showNotice("Could not open the port. Close any other program using it, then try again.");
+    }
+    return;
+  }
+
+  const encoder = new TextEncoder();
+  const writer = port.writable.getWriter();
+  const reader = port.readable.getReader();
+
+  state.serial = { port: port, writer: writer, reader: reader, closing: false };
+  state.send = (text) => writer.write(encoder.encode(text));
+  onConnected("live", "Connected");
+
+  readLoop(reader);
+  setTimeout(() => {
+    if (state.connected && state.send) {
+      state.send("?\n").catch(() => {});
+    }
+  }, 400);
+}
+
+async function readLoop(reader) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      const result = await reader.read();
+
+      if (result.done) {
+        break;
+      }
+
+      buffer += decoder.decode(result.value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        handleLine(line);
+      }
+    }
+  } catch (error) {
+    if (state.serial && !state.serial.closing) {
+      showNotice("Lost the connection. Check the robot is powered, then connect again.");
+    }
+  }
+
+  await closeSerial();
+}
+
+async function closeSerial() {
+  const serial = state.serial;
+
+  if (!serial) {
+    return;
+  }
+
+  state.serial = null;
+  serial.closing = true;
+
+  /* A write stuck in a stalled Bluetooth link would make close() wait forever, so every step gets a time limit. */
+  const limit = (promise) => Promise.race([promise, sleep(CLOSE_STEP_TIMEOUT_MS)]);
+
+  try { await limit(serial.reader.cancel()); } catch (error) { /* already closed */ }
+  try { serial.reader.releaseLock(); } catch (error) { /* already released */ }
+  try { await limit(serial.writer.abort()); } catch (error) { /* already closed */ }
+  try { serial.writer.releaseLock(); } catch (error) { /* already released */ }
+  try { await limit(serial.port.close()); } catch (error) { /* already closed */ }
+
+  onDisconnected();
+}
+
+/* ---------- charts ---------- */
+
+function visibleSamples(tStart) {
+  const samples = state.samples;
+  let first = samples.length;
+
+  for (let index = samples.length - 1; index >= 0; index--) {
+    if (samples[index].t < tStart - 1) {
+      break;
+    }
+    first = index;
+  }
+
+  return samples.slice(first);
+}
+
+function valueRange(values, config) {
+  let largest = 0;
+
+  for (const value of values) {
+    largest = Math.max(largest, Math.abs(value));
+  }
+
+  if (config.symmetric) {
+    const span = Math.max(config.minSpan, largest * 1.15);
+    const step = niceStep((span * 2) / 4);
+    const top = Math.ceil(span / step) * step;
+    return { low: -top, high: top, step: step };
+  }
+
+  const span = Math.max(config.minSpan, largest * 1.15);
+  const step = niceStep(span / 4);
+  return { low: 0, high: Math.ceil(span / step) * step, step: step };
+}
+
+function drawChart(canvas, config) {
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const colors = getComputedStyle(document.documentElement);
+  const color = (name) => colors.getPropertyValue(name).trim();
+
+  if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+  }
+
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.font = "13px " + color("--font");
+
+  const margin = { left: 46, right: 84, top: 10, bottom: 24 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const tEnd = state.paused ? state.pausedAt : secondsNow();
+  const tStart = tEnd - state.windowSeconds;
+  const samples = visibleSamples(tStart);
+  const range = valueRange(samples.map(config.value), config);
+
+  const xOf = (t) => margin.left + ((t - tStart) / state.windowSeconds) * plotWidth;
+  const yOf = (v) => margin.top + (1 - (v - range.low) / (range.high - range.low)) * plotHeight;
+
+  ctx.fillStyle = color("--paper");
+  ctx.fillRect(margin.left, margin.top, plotWidth, plotHeight);
+
+  drawBalancingBands(ctx, samples, tStart, tEnd, xOf, margin, plotHeight, color("--balancing"));
+  drawGrid(ctx, range, tStart, tEnd, xOf, yOf, margin, plotWidth, plotHeight, color, config);
+
+  if (samples.length === 0) {
+    ctx.fillStyle = color("--muted");
+    ctx.textAlign = "center";
+    ctx.fillText("No data yet. Connect to the robot to see the trace.", margin.left + plotWidth / 2, margin.top + plotHeight / 2);
+    return;
+  }
+
+  ctx.beginPath();
+  samples.forEach((sample, index) => {
+    const x = xOf(sample.t);
+    const y = yOf(config.value(sample));
+
+    if (index === 0) {
+      ctx.moveTo(x, y);
+    } else {
+      ctx.lineTo(x, y);
+    }
+  });
+  ctx.strokeStyle = config.color;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  drawPenTag(ctx, samples[samples.length - 1], xOf, yOf, margin, plotWidth, plotHeight, config);
+}
+
+function drawBalancingBands(ctx, samples, tStart, tEnd, xOf, margin, plotHeight, bandColor) {
+  ctx.fillStyle = bandColor;
+  ctx.globalAlpha = 0.09;
+
+  let bandStart = null;
+
+  for (let index = 0; index <= samples.length; index++) {
+    const sample = samples[index];
+    const isRunning = sample && sample.running;
+
+    if (isRunning && bandStart === null) {
+      bandStart = sample.t;
+    }
+
+    if (!isRunning && bandStart !== null) {
+      const bandEnd = sample ? sample.t : tEnd;
+      const left = Math.max(xOf(bandStart), xOf(tStart));
+      const right = Math.min(xOf(bandEnd), xOf(tEnd));
+
+      ctx.fillRect(left, margin.top, Math.max(0, right - left), plotHeight);
+      bandStart = null;
+    }
+  }
+
+  ctx.globalAlpha = 1;
+}
+
+function drawGrid(ctx, range, tStart, tEnd, xOf, yOf, margin, plotWidth, plotHeight, color, config) {
+  const major = state.windowSeconds <= 10 ? 1 : state.windowSeconds <= 30 ? 5 : 10;
+  const minor = major / 5;
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = color("--grid-minor");
+  ctx.beginPath();
+
+  for (let t = Math.ceil(tStart / minor) * minor; t <= tEnd; t += minor) {
+    const x = Math.round(xOf(t)) + 0.5;
+    ctx.moveTo(x, margin.top);
+    ctx.lineTo(x, margin.top + plotHeight);
+  }
+
+  for (let value = range.low; value <= range.high + 1e-9; value += range.step / 5) {
+    const y = Math.round(yOf(value)) + 0.5;
+    ctx.moveTo(margin.left, y);
+    ctx.lineTo(margin.left + plotWidth, y);
+  }
+
+  ctx.stroke();
+
+  ctx.strokeStyle = color("--grid-major");
+  ctx.fillStyle = color("--muted");
+  ctx.beginPath();
+
+  ctx.textAlign = "center";
+  for (let t = Math.ceil(tStart / major) * major; t <= tEnd; t += major) {
+    const x = Math.round(xOf(t)) + 0.5;
+    ctx.moveTo(x, margin.top);
+    ctx.lineTo(x, margin.top + plotHeight);
+
+    if (t >= 0) {
+      ctx.fillText(formatClock(t), x, margin.top + plotHeight + 17);
+    }
+  }
+
+  ctx.textAlign = "right";
+  for (let value = range.low; value <= range.high + 1e-9; value += range.step) {
+    const y = Math.round(yOf(value)) + 0.5;
+    ctx.moveTo(margin.left, y);
+    ctx.lineTo(margin.left + plotWidth, y);
+    ctx.fillText(config.axisLabel(value, range.step), margin.left - 8, y + 4);
+  }
+
+  ctx.stroke();
+  ctx.strokeRect(margin.left + 0.5, margin.top + 0.5, plotWidth, plotHeight);
+}
+
+function drawPenTag(ctx, sample, xOf, yOf, margin, plotWidth, plotHeight, config) {
+  const x = xOf(sample.t);
+  const y = yOf(config.value(sample));
+  const label = config.tagLabel(sample);
+  const tagWidth = ctx.measureText(label).width + 16;
+  const tagHeight = 24;
+  const tagX = margin.left + plotWidth + 8;
+  const tagY = Math.min(Math.max(y - tagHeight / 2, margin.top), margin.top + plotHeight - tagHeight);
+
+  ctx.fillStyle = config.color;
+  ctx.beginPath();
+  ctx.arc(x, y, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(x + 4, y);
+  ctx.lineTo(tagX, tagY + tagHeight / 2);
+  ctx.strokeStyle = config.color;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = config.color;
+  ctx.beginPath();
+  ctx.roundRect(tagX, tagY, tagWidth, tagHeight, 4);
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.textAlign = "left";
+  ctx.font = "600 13px " + getComputedStyle(document.documentElement).getPropertyValue("--font").trim();
+  ctx.fillText(label, tagX + 8, tagY + 16);
+}
+
+const currentConfig = {
+  value: (sample) => sample.amps,
+  color: "#1F5FD6",
+  minSpan: MIN_CURRENT_SPAN_AMPS,
+  symmetric: false,
+  axisLabel: (value, step) => value.toFixed(decimalsForStep(step)),
+  tagLabel: (sample) => sample.amps.toFixed(3) + " A"
+};
+
+const angleConfig = {
+  value: (sample) => sample.degrees,
+  color: "#C77700",
+  minSpan: MIN_ANGLE_SPAN_DEGREES,
+  symmetric: true,
+  axisLabel: (value, step) => value.toFixed(decimalsForStep(step)) + "°",
+  tagLabel: (sample) => sample.degrees.toFixed(1) + "°"
+};
+
+function updateReadouts() {
+  const tEnd = state.paused ? state.pausedAt : secondsNow();
+  const samples = visibleSamples(tEnd - state.windowSeconds);
+
+  if (samples.length === 0) {
+    setText(elements.now, "0.000");
+    setText(elements.peak, "0.000 A");
+    setText(elements.avg, "0.000 A");
+    setText(elements.tilt, "0.0°");
+
+    /* A sleeping robot sends no samples, but it still reports that it is stopped. */
+    if (state.robotRunning === null) {
+      setText(elements.run, "No data");
+    } else {
+      setText(elements.run, state.robotRunning ? "Balancing" : "Stopped");
+    }
+
+    elements.run.className = state.robotRunning ? "balancing" : "";
+    return;
+  }
+
+  const last = samples[samples.length - 1];
+  let peak = 0;
+  let total = 0;
+
+  for (const sample of samples) {
+    peak = Math.max(peak, sample.amps);
+    total += sample.amps;
+  }
+
+  setText(elements.now, last.amps.toFixed(3));
+  setText(elements.peak, peak.toFixed(3) + " A");
+  setText(elements.avg, (total / samples.length).toFixed(3) + " A");
+  setText(elements.tilt, last.degrees.toFixed(1) + "°");
+
+  /* The last sample can be old, because the robot stops sending when it sleeps. The state line is newer. */
+  const isRunning = state.robotRunning === null ? last.running : state.robotRunning;
+
+  setText(elements.run, isRunning ? "Balancing" : "Stopped");
+  elements.run.className = isRunning ? "balancing" : "";
+}
+
+function frame() {
+  if (state.dirty || (state.connected && !state.paused)) {
+    drawChart(elements.currentChart, currentConfig);
+    drawChart(elements.angleChart, angleConfig);
+    updateReadouts();
+    state.dirty = false;
+  }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------- controls ---------- */
+
+elements.connect.addEventListener("click", async () => {
+  if (state.connected) {
+    await closeSerial();
+  } else {
+    await connectSerial();
+  }
+});
+
+elements.sendAll.addEventListener("click", sendAllGains);
+elements.start.addEventListener("click", async () => {
+  if (!state.connected) {
+    return;
+  }
+
+  /* start each run with an empty chart */
+  state.samples = [];
+  state.startedAt = performance.now();
+  state.pausedAt = 0;
+  state.dirty = true;
+
+  await sendRunCommand("START\n");
+});
+elements.upright.addEventListener("click", () => sendRunCommand("CAL\n"));
+elements.stop.addEventListener("click", () => sendRunCommand("STOP\n"));
+elements.clear.addEventListener("click", () => {
+  state.samples = [];
+  state.startedAt = performance.now();
+  state.pausedAt = 0;
+  state.dirty = true;
+});
+
+elements.pause.addEventListener("click", () => {
+  state.paused = !state.paused;
+  state.pausedAt = secondsNow();
+  setText(elements.pause, state.paused ? "Resume" : "Pause");
+  state.dirty = true;
+});
+
+document.querySelectorAll("[data-window]").forEach((button) => {
+  button.addEventListener("click", () => {
+    state.windowSeconds = Number(button.dataset.window);
+
+    document.querySelectorAll("[data-window]").forEach((other) => {
+      other.setAttribute("aria-pressed", other === button ? "true" : "false");
+    });
+
+    state.dirty = true;
+  });
+});
+
+window.addEventListener("resize", () => { state.dirty = true; });
+
+if ("serial" in navigator) {
+  navigator.serial.addEventListener("disconnect", () => {
+    if (state.serial) {
+      closeSerial();
+    }
+  });
+} else {
+  elements.connect.disabled = true;
+  showNotice("This browser cannot open serial ports. Open this page in Chrome or Edge. You can still try the sample data.");
+}
+
+buildGainRows();
+state.startedAt = performance.now();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
