@@ -40,7 +40,7 @@ A two-wheeled robot that balances itself on an **ATmega328P (Arduino Uno)**. Fir
 The robot is an inverted pendulum. The BNO085 IMU measures the tilt, and every 5 ms (200 Hz, from a Timer2 interrupt) the ATmega328P turns it into wheel torque that drives the wheels under the body to catch it.
 
 ```mermaid
-%%{init: {"theme": "base", "themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 70, "padding": 20}}}%%
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "22px", "lineColor": "#f59e0b", "primaryColor": "#e0f2fe", "primaryBorderColor": "#0ea5e9", "primaryTextColor": "#0c4a6e", "edgeLabelBackground": "#fff7ed"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 70, "padding": 20}}}%%
 flowchart TB
     IMU["<b>BNO085 IMU</b><br/>pitch θ &nbsp;·&nbsp; pitch rate ω &nbsp;·&nbsp; yaw rate ψ̇"]
 
@@ -63,6 +63,16 @@ flowchart TB
     MIX --> MAP --> DRV --> BODY
     BODY -. "next tick" .-> IMU
     IMU --> SAFE -- "trip" --> OFF
+
+    classDef sense fill:#dcfce7,stroke:#22c55e,stroke-width:3px,color:#14532d
+    classDef calc fill:#e0f2fe,stroke:#0ea5e9,stroke-width:3px,color:#0c4a6e
+    classDef act fill:#fef3c7,stroke:#f59e0b,stroke-width:3px,color:#78350f
+    classDef warn fill:#fee2e2,stroke:#ef4444,stroke-width:3px,color:#7f1d1d
+    class IMU sense
+    class ERR,PD,YAW,MIX,MAP calc
+    class DRV,BODY act
+    class SAFE,OFF warn
+    linkStyle default stroke:#f59e0b,stroke-width:3px
 ```
 
 | Protection | Behaviour |
