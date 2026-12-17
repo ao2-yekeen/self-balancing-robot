@@ -2,7 +2,9 @@
 
 A two-wheeled robot that balances itself on an **ATmega328P (Arduino Uno)**. Firmware is bare-metal C written against AVR registers, with no Arduino core. A browser dashboard tunes the controller live and plots motor current and tilt.
 
-[Demo video (muted)](docs/demo.mp4)
+[![Robot balancing and recovering from pushes](docs/images/demo-preview.gif)](docs/demo.mp4)
+
+[Watch the full 50 s demo (muted)](docs/demo.mp4)
 
 ![Robot: wiring on top, 3D-printed case with OLED status display](docs/images/robot-pair.png)
 
