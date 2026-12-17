@@ -35,115 +35,42 @@ A two-wheeled robot that balances itself on an **ATmega328P (Arduino Uno)**. Fir
               shunt resistor ─────┘  └─ UART over USB ◀──▶ PC dashboard (Web Serial)
 ```
 
-## How it works
-
-The robot is an inverted pendulum: the wheels must drive *under* the body to catch it as it falls. A BNO085 IMU measures the tilt, and the ATmega328P turns that into wheel torque 200 times a second.
-
-**One control tick (every 5 ms):**
-
-1. **Timer2 fires.** A CTC compare interrupt sets a flag only; no work is done inside the ISR. The main loop sleeps in idle mode until the flag is set.
-2. **Read the IMU.** Pitch angle $\theta$, pitch rate $\omega$ (gyro Y) and yaw rate $\dot\psi$ (gyro Z) arrive over I²C.
-3. **Safety checks.** If the tilt from upright exceeds the cut-off angle, or the run-time limit has passed, the motors are switched off.
-4. **Compute the balance command** $u$ (below).
-5. **Add the yaw correction** and split the command between the two wheels.
-6. **Write PWM and direction** to the L298N, then update the filtered motor current.
-
 ## Control
 
+The robot is an inverted pendulum. The BNO085 IMU measures the tilt, and every 5 ms (200 Hz, from a Timer2 interrupt) the ATmega328P turns it into wheel torque that drives the wheels under the body to catch it.
+
 ```mermaid
-flowchart LR
-    IMU["BNO085 IMU<br/>pitch θ · pitch rate ω · yaw rate ψ̇"]
-    ERR["Tilt error<br/>e = θ − (θ₀ + θt)"]
-    PD["PD law<br/>u = Kp·e + Kd·ω<br/>limit ±255"]
-    YAW["Yaw correction<br/>uyaw = −Kyaw·ψ̇<br/>limit ±60"]
-    MIX["Wheel mix<br/>uA = u + uyaw<br/>uB = u − uyaw"]
-    MAP["Motor map<br/>PWMw = gw·uw ± dw"]
-    DRV["L298N driver<br/>2 gearmotors"]
-    SAFE{"Safety<br/>fall · timeout"}
+%%{init: {"theme": "base", "themeVariables": {"fontSize": "22px"}, "flowchart": {"nodeSpacing": 60, "rankSpacing": 70, "padding": 20}}}%%
+flowchart TB
+    IMU["<b>BNO085 IMU</b><br/>pitch θ &nbsp;·&nbsp; pitch rate ω &nbsp;·&nbsp; yaw rate ψ̇"]
 
-    IMU -->|θ| ERR --> PD --> MIX
-    IMU -->|ω| PD
-    IMU -->|ψ̇| YAW --> MIX
-    MIX --> MAP --> DRV
-    IMU -.-> SAFE -.->|motors off| DRV
-    DRV -. "robot tilts" .-> IMU
+    ERR["<b>1. Tilt error</b><br/>e = θ − (θ₀ + θt)<br/><i>θ₀ = saved upright (CAL), θt = 3° forward offset</i>"]
+    YAW["<b>3. Yaw correction</b><br/>u_yaw = −Kyaw · ψ̇, limit ±60<br/><i>Kyaw = 0.5</i>"]
+    PD["<b>2. PD balance law</b><br/>u = Kp · e + Kd · ω, limit ±255<br/><i>Kp = 14, Kd = 1.0</i>"]
+
+    MIX["<b>4. Wheel mix</b><br/>u_A = u + u_yaw<br/>u_B = u − u_yaw"]
+    MAP["<b>5. Motor map</b><br/>PWM_w = g_w · u_w ± d_w, zero inside ±1<br/><i>g = 0.60, dead band d_A = 54, d_B = 60</i>"]
+    DRV["<b>L298N driver</b><br/>direction pins = sign, enable-pin PWM = magnitude"]
+    BODY(("Robot<br/>tilts"))
+    SAFE{"<b>Safety</b><br/>tilt &gt; 60° or run timeout"}
+    OFF["Motors off"]
+
+    IMU --> ERR --> PD
+    IMU -- "ω" --> PD
+    IMU -- "ψ̇" --> YAW
+    PD --> MIX
+    YAW --> MIX
+    MIX --> MAP --> DRV --> BODY
+    BODY -. "next tick" .-> IMU
+    IMU --> SAFE -- "trip" --> OFF
 ```
-
-The loop closes through the physical robot: the wheels move, the body tilts, and the IMU measures the new angle on the next tick.
-
-### Tilt error
-
-The upright angle $\theta_0$ is saved in EEPROM by the `CAL` command. The controller balances at a small forward offset $\theta_t$ (`TO=`, default $3^\circ$), so the tilt error is
-
-$$
-e = \theta - (\theta_0 + \theta_t)
-$$
-
-The difference is wrapped into $[-180^\circ, 180^\circ]$ so the error stays small across the $\pm180^\circ$ boundary.
-
-### PD balance law
-
-$$
-u = \mathrm{clamp}\!\left(K_p\,e + K_d\,\omega,\; -255,\; 255\right)
-$$
-
-- $K_p\,e$ is the **proportional** term. It pushes the wheels toward the lean, in proportion to how far the body has tipped.
-- $K_d\,\omega$ is the **derivative** term. The gyro rate $\omega = \dot\theta$ is used directly, so there is no noisy numerical differentiation of the angle. It damps the motion and stops the robot overshooting upright.
-- The clamp keeps $u$ inside the 8-bit PWM range.
-
-Final tuned gains: $K_p = 14$, $K_d = 1.0$.
-
-### Yaw correction
-
-Without correction the two motors never match exactly and the robot drifts into a spin. A proportional term on the yaw rate cancels it:
-
-$$
-u_{yaw} = \mathrm{clamp}\!\left(-K_{yaw}\,\dot\psi,\; -60,\; 60\right), \qquad K_{yaw} = 0.5
-$$
-
-$$
-u_A = u + u_{yaw}, \qquad u_B = u - u_{yaw}
-$$
-
-If $u_{yaw}$ sits at its $\pm60$ limit and the robot is still turning faster than $15^\circ/\mathrm{s}$ for 100 ticks (0.5 s), the firmware switches yaw correction off and reports that the sign (`YAWSIGN=`) is probably wrong.
-
-### Motor mapping
-
-Gearmotors do not move until the PWM passes a minimum value, so each wheel $w \in \{A, B\}$ gets a dead-band offset after scaling:
-
-$$
-\mathrm{PWM}_w =
-\begin{cases}
-\;\;\,g_w\,u_w + d_w & g_w\,u_w > 1 \\
-0 & |g_w\,u_w| \le 1 \\
-\;\,g_w\,u_w - d_w & g_w\,u_w < -1
-\end{cases}
-$$
-
-with gain $g_A = g_B = 0.60$ and dead band $d_A = 54$, $d_B = 60$ (out of 255). The dead bands come from the measured start-up PWM of each motor, so both wheels begin to move at the same tilt error. The result is clamped to $\pm255$; the sign sets the L298N direction pins and the magnitude sets the enable-pin duty cycle.
-
-### Current sensing
-
-A $3.33\,\Omega$ shunt on ADC channel A0 gives the motor current. With a 5 V reference and a 10-bit ADC:
-
-$$
-I\,[\mathrm{mA}] = \frac{5000}{1023 \times 3.33}\;N_{ADC}
-$$
-
-and an exponential moving average smooths it:
-
-$$
-\bar I_k = \bar I_{k-1} + 0.1\,\left(I_k - \bar I_{k-1}\right)
-$$
-
-### Safety
 
 | Protection | Behaviour |
 |---|---|
-| Fall cut-off | Motors off if the tilt from upright exceeds `CUT=` (default $60^\circ$) |
+| Fall cut-off | Motors off if the tilt from upright exceeds `CUT=` (default 60°) |
 | Run-time limit | Optional `RUN=` seconds, enforced on the robot even if the serial link drops |
 | Watchdog | 250 ms hardware watchdog resets a hung MCU |
-| Yaw runaway | Yaw correction disabled automatically (see above) |
+| Yaw runaway | Yaw correction disables itself if it sits at its limit while the robot still turns faster than 15°/s for 0.5 s |
 
 ## Serial protocol
 
