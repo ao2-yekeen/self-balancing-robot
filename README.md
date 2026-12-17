@@ -50,6 +50,27 @@ The robot is an inverted pendulum: the wheels must drive *under* the body to cat
 
 ## Control
 
+```mermaid
+flowchart LR
+    IMU["BNO085 IMU<br/>pitch θ · pitch rate ω · yaw rate ψ̇"]
+    ERR["Tilt error<br/>e = θ − (θ₀ + θt)"]
+    PD["PD law<br/>u = Kp·e + Kd·ω<br/>limit ±255"]
+    YAW["Yaw correction<br/>uyaw = −Kyaw·ψ̇<br/>limit ±60"]
+    MIX["Wheel mix<br/>uA = u + uyaw<br/>uB = u − uyaw"]
+    MAP["Motor map<br/>PWMw = gw·uw ± dw"]
+    DRV["L298N driver<br/>2 gearmotors"]
+    SAFE{"Safety<br/>fall · timeout"}
+
+    IMU -->|θ| ERR --> PD --> MIX
+    IMU -->|ω| PD
+    IMU -->|ψ̇| YAW --> MIX
+    MIX --> MAP --> DRV
+    IMU -.-> SAFE -.->|motors off| DRV
+    DRV -. "robot tilts" .-> IMU
+```
+
+The loop closes through the physical robot: the wheels move, the body tilts, and the IMU measures the new angle on the next tick.
+
 ### Tilt error
 
 The upright angle $\theta_0$ is saved in EEPROM by the `CAL` command. The controller balances at a small forward offset $\theta_t$ (`TO=`, default $3^\circ$), so the tilt error is
@@ -113,14 +134,6 @@ and an exponential moving average smooths it:
 
 $$
 \bar I_k = \bar I_{k-1} + 0.1\,\left(I_k - \bar I_{k-1}\right)
-$$
-
-### Timing
-
-Timer2 runs in CTC mode from the 16 MHz clock with a 1024 prescaler and `OCR2A = 77`:
-
-$$
-f_{tick} = \frac{16\,\mathrm{MHz}}{1024 \times (77 + 1)} \approx 200\ \mathrm{Hz}
 $$
 
 ### Safety
